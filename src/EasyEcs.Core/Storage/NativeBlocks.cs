@@ -14,12 +14,13 @@ namespace EasyEcs;
 /// <para>
 /// Loaded once, at the first block a process allocates; where it cannot be (a runtime the package carries no
 /// library for, a sandbox refusing it, the <c>EasyEcs.NativeColumns</c> switch set to false), every column stays on
-/// the pinned heap (<see cref="ColumnBlock"/>), for the whole process.
+/// the pinned heap (<see cref="ColumnBlock"/>), for the whole process. So it does on a Mac with Apple silicon, unless
+/// the switch is set to true: there a world grows faster on mimalloc and ticks and copies slower (D170).
 /// </para>
 /// </summary>
 internal static unsafe partial class NativeBlocks
 {
-    /// <summary>The <c>AppContext</c> switch that turns the native memory off (hidden: for tests and diagnosis).</summary>
+    /// <summary>The <c>AppContext</c> switch that turns the native memory off, or on where it is not the default (D170).</summary>
     internal const string Switch = "EasyEcs.NativeColumns";
 
     /// <summary>Row 0 of every column starts on a cache line (<see cref="Archetype.Aligned"/>).</summary>
@@ -54,7 +55,7 @@ internal static unsafe partial class NativeBlocks
     internal static readonly bool Loaded;
 
     /// <summary>
-    /// Whether new blocks are native: <see cref="Loaded"/>, until a test turns it off. A world may hold both kinds
+    /// Whether new blocks are native: <see cref="Loaded"/>, but for Apple silicon without the switch; a test may turn it on or off. A world may hold both kinds
     /// (each block knows its own), so flipping it between worlds or tables is safe. Read once per block allocated,
     /// never per row.
     /// </summary>
@@ -62,13 +63,15 @@ internal static unsafe partial class NativeBlocks
 
     static NativeBlocks()
     {
-        if (AppContext.TryGetSwitch(Switch, out bool on) && !on) return;
+        bool chosen = AppContext.TryGetSwitch(Switch, out bool on);
+        if (chosen && !on) return;
         try
         {
             MiFree(null); // a no-op that resolves the library and its entry point, or throws
             // mimalloc reads MIMALLOC_PURGE_DELAY when it loads: a process that sets it keeps its own.
             if (Environment.GetEnvironmentVariable("MIMALLOC_PURGE_DELAY") == null) MiOptionSet(PurgeDelay, new CLong(PurgeDelayMs));
-            Loaded = Enabled = true;
+            Loaded = true;
+            Enabled = chosen || !(OperatingSystem.IsMacOS() && RuntimeInformation.ProcessArchitecture == Architecture.Arm64);
         }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
         {

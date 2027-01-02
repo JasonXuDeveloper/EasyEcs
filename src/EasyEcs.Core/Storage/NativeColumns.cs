@@ -5,10 +5,14 @@ using System.Runtime.InteropServices;
 
 namespace EasyEcs;
 
+/// <summary>One cache line of a pinned block: its array counts lines, not bytes, so a column may pass an array's 2^31 elements.</summary>
+[StructLayout(LayoutKind.Sequential, Size = Archetype.CacheLine)]
+internal struct PinnedLine;
+
 /// <summary>
 /// An unmanaged column's rows: <see cref="Bytes"/> at <see cref="Rows"/>, a 64-byte aligned address that stays put for
 /// the block's life. A native block from mimalloc (<see cref="NativeBlocks"/>) owned by its world's
-/// <see cref="NativeColumns"/>, or, where mimalloc is not loaded, a pinned array with a line of slack (the pinned
+/// <see cref="NativeColumns"/>, or, where mimalloc is not used, a pinned array with a line of slack (the pinned
 /// object heap never moves it). Readers take <see cref="Rows"/> either way (<see cref="Archetype.Row0{T}"/>): one load,
 /// no array header or alignment arithmetic.
 /// </summary>
@@ -24,7 +28,7 @@ internal sealed unsafe class ColumnBlock
     public readonly NativeColumns Owner;
 
     /// <summary>The pinned array holding the rows (kept alive here), null for a native block.</summary>
-    private readonly byte[] _pinned;
+    private readonly PinnedLine[] _pinned;
 
     /// <summary>The block's index among its owner's live blocks; -1 once retired (native blocks only).</summary>
     internal int Index = -1;
@@ -36,19 +40,31 @@ internal sealed unsafe class ColumnBlock
         Bytes = bytes;
     }
 
-    public ColumnBlock(byte[] pinned, nint bytes)
+    public ColumnBlock(PinnedLine[] pinned, nint bytes)
     {
         _pinned = pinned;
-        ref byte data = ref MemoryMarshal.GetArrayDataReference(pinned);
-        Rows = (nint)Unsafe.AsPointer(ref Unsafe.Add(ref data, (nint)(-(nint)Unsafe.AsPointer(ref data) & (Archetype.CacheLine - 1))));
+        Rows = (Start(pinned) + Archetype.CacheLine - 1) & -Archetype.CacheLine;
         Bytes = bytes;
+    }
+
+    /// <summary>The lines of a pinned array for <paramref name="bytes"/> of rows: one more than they fill, as the array may start off a line.</summary>
+    public static int PinnedLines(nint bytes) => checked((int)((bytes + 2 * Archetype.CacheLine - 1) / Archetype.CacheLine));
+
+    private static nint Start(PinnedLine[] pinned) => (nint)Unsafe.AsPointer(ref MemoryMarshal.GetArrayDataReference(pinned));
+
+    /// <summary>Zero what a pinned block's array holds outside the rows' first <paramref name="kept"/> bytes, the slack around them too.</summary>
+    public void ClearPinnedPast(nint kept)
+    {
+        nint start = Start(_pinned);
+        HugePages.Clear((byte*)start, Rows - start);
+        HugePages.Clear((byte*)Rows + kept, start + (nint)_pinned.Length * Archetype.CacheLine - Rows - kept);
     }
 
     /// <summary>Whether the rows are a native block (else a pinned array).</summary>
     public bool Native => _pinned == null;
 
     /// <summary>The pinned array of a pinned block (its slack around the rows), null for a native one: for tests.</summary>
-    internal byte[] Pinned => _pinned;
+    internal PinnedLine[] Pinned => _pinned;
 
     /// <summary>The block is no longer used (a resize copied it, its table was dropped, a spare was let go).</summary>
     public void Retire() => Owner?.Retire(this);
@@ -101,8 +117,8 @@ internal sealed unsafe class NativeColumns : CriticalFinalizerObject
     public ColumnBlock Allocate(nint bytes, bool sized)
     {
         if (!NativeBlocks.Enabled)
-            return new ColumnBlock(sized ? HugePages.AllocatePinned<byte>((int)bytes + Archetype.CacheLine)
-                : GC.AllocateArray<byte>((int)bytes + Archetype.CacheLine, pinned: true), bytes);
+            return new ColumnBlock(sized ? HugePages.AllocatePinned<PinnedLine>(ColumnBlock.PinnedLines(bytes))
+                : GC.AllocateArray<PinnedLine>(ColumnBlock.PinnedLines(bytes), pinned: true), bytes);
         var block = Add(NativeBlocks.Allocate(bytes), bytes);
         // mimalloc hands out memory it had (resident: zeroed in place) or fresh pages (untouched: left so, they read zero).
         if (sized) HugePages.Prepare((byte*)block.Rows, bytes);
@@ -122,13 +138,8 @@ internal sealed unsafe class NativeColumns : CriticalFinalizerObject
         {
             // A sized one comes zeroed (HugePages); a doubling step or a trim is allocated uninitialized and only what the
             // copy leaves zeroed (the slack before row 0 too), so it reads as one allocated zeroed would.
-            if (sized) resized = Allocate(bytes, true);
-            else
-            {
-                var pinned = GC.AllocateUninitializedArray<byte>((int)bytes + Archetype.CacheLine, pinned: true);
-                resized = new ColumnBlock(pinned, bytes);
-                pinned.AsSpan(0, (int)(resized.Rows - (nint)Unsafe.AsPointer(ref MemoryMarshal.GetArrayDataReference(pinned)))).Clear();
-            }
+            resized = sized ? Allocate(bytes, true)
+                : new ColumnBlock(GC.AllocateUninitializedArray<PinnedLine>(ColumnBlock.PinnedLines(bytes), pinned: true), bytes);
         }
         else resized = Add(NativeBlocks.Allocate(bytes), bytes);
 
@@ -139,8 +150,7 @@ internal sealed unsafe class NativeColumns : CriticalFinalizerObject
             if (sized && HugePages.Enabled) HugePages.Prepare((byte*)resized.Rows + copied, bytes - copied);
             else HugePages.Clear((byte*)resized.Rows + copied, bytes - copied);
         }
-        else if (!sized) // to the array's end: the slack after the rows too
-            HugePages.Clear((byte*)resized.Rows + copied, resized.Pinned.Length - (resized.Rows - (nint)Unsafe.AsPointer(ref MemoryMarshal.GetArrayDataReference(resized.Pinned))) - copied);
+        else if (!sized) resized.ClearPinnedPast(copied);
 
         column.Retire();
         return resized;
