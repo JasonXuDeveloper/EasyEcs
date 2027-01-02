@@ -4,6 +4,7 @@ using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.Arm;
 using System.Runtime.Intrinsics.X86;
 
 namespace EasyEcs;
@@ -138,10 +139,20 @@ public static class TableLanes
         return Vector256.ConditionalSelect(Vector256.GreaterThan(index, Vector256.Create(7)), high, low);
     }
 
-    /// <summary>Up to 16 values in four vectors of 4: a shuffle per vector the table reaches, each 0 outside its own elements.</summary>
+    /// <summary>Up to 16 values in four vectors of 4: a shuffle per vector the table reaches, each 0 outside its own elements; on ARM64 one lookup over all of them.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<int> Pick128(ref Column<Vector128<int>> column, Vector128<int> index, int length)
     {
+        if (AdvSimd.Arm64.IsSupported)
+        {
+            // TBL reads a table of one to four registers at the bytes of each lane's element: 4 * index, + 1, + 2, + 3
+            var at = (index * 0x04040404 + Vector128.Create(0x03020100)).AsByte();
+            var (c0, c1) = (column.C0.AsByte(), column.C1.AsByte());
+            return (length <= 4 ? AdvSimd.Arm64.VectorTableLookup(c0, at)
+                : length <= 8 ? AdvSimd.Arm64.VectorTableLookup((c0, c1), at)
+                : length <= 12 ? AdvSimd.Arm64.VectorTableLookup((c0, c1, column.C2.AsByte()), at)
+                : AdvSimd.Arm64.VectorTableLookup((c0, c1, column.C2.AsByte(), column.C3.AsByte()), at)).AsInt32();
+        }
         var picked = Vector128.Shuffle(column.C0, index);
         if (length > 4) picked |= Vector128.Shuffle(column.C1, index - Vector128.Create(4));
         if (length > 8) picked |= Vector128.Shuffle(column.C2, index - Vector128.Create(8));
